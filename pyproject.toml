@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fruit-classifier"
+version = "0.1.0"
+description = "Healthy vs rotten classifier for 14 fruits and vegetables, using transfer learning"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.6",
+    "torchvision>=0.21",
+    "pillow",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+fruit-classifier = "fruit_classifier.cli:main"
+
+[tool.setuptools]
+packages = ["fruit_classifier"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
