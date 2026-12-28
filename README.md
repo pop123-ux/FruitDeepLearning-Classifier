@@ -2,10 +2,23 @@
 
 A deep learning classifier that tells apart **healthy vs rotten** produce across 14 fruits and vegetables — **28 classes** in total — built with **PyTorch** using transfer learning on ImageNet-pretrained backbones.
 
-Two backbones are compared side by side in their own subfolders:
+One command, `fruit-classifier`, trains, evaluates and predicts with either backbone:
 
-- [`EfficientNetV2/`](./EfficientNetV2) — [EfficientNet-V2-S](https://pytorch.org/vision/main/models/generated/torchvision.models.efficientnet_v2_s.html)
-- [`MobileNetV2/`](./MobileNetV2) — [MobileNet-V2](https://pytorch.org/vision/main/models/generated/torchvision.models.mobilenet_v2.html) (lightweight, mobile-friendly)
+| `--backbone` | Model |
+|---|---|
+| `mobilenet_v2` | [MobileNet-V2](https://pytorch.org/vision/main/models/generated/torchvision.models.mobilenet_v2.html), lightweight |
+| `efficientnet_v2_s` | [EfficientNet-V2-S](https://pytorch.org/vision/main/models/generated/torchvision.models.efficientnet_v2_s.html), larger |
+
+## Quick start
+
+```bash
+pip install -e .
+fruit-classifier train    --backbone mobilenet_v2 --data-dir data --checkpoint mobilenet.pth
+fruit-classifier evaluate --data-dir data --checkpoint mobilenet.pth
+fruit-classifier predict  --image photo.jpg --checkpoint mobilenet.pth
+```
+
+`predict` prints the three most likely classes with their probabilities. A CUDA GPU is used when available; training on CPU is much slower. Pretrained ImageNet weights are downloaded on the first training run.
 
 ## Classes
 
@@ -14,92 +27,48 @@ Apple · Banana · Bellpepper · Carrot · Cucumber · Grape · Guava · Jujube 
 ## Approach
 
 1. Load an ImageNet-pretrained backbone from `torchvision.models`.
-2. Freeze the feature extractor's weights.
-3. Replace the final classifier head with a fresh `nn.Linear(..., 28)`.
-4. Train only the new head with `Adam` (`lr = 0.001`) and `CrossEntropyLoss`.
-5. Save the trained weights to `best_model.pth`.
+2. Freeze the feature extractor's weights (batch-norm running statistics still update during training).
+3. Replace the classifier head with `nn.Linear(..., number_of_classes)`.
+4. Train the head with `Adam` (`lr = 0.001`) and `CrossEntropyLoss`.
+5. Keep the epoch with the best validation accuracy.
 
-Standard ImageNet preprocessing: resize → center-crop to 224×224 → normalize with `mean=[0.485, 0.456, 0.406]`, `std=[0.229, 0.224, 0.225]`.
+Images are split 70% train, 15% validation and 15% test with a fixed seed (`--seed`, default 42). The test images are never used in training or to pick the checkpoint. Training images are randomly cropped and flipped; all other images are resized to 256 and center-cropped to 224.
 
-## Repository layout
+`train` writes a `<checkpoint>.json` file next to the weights, recording the backbone, classes and split. Keep the two together: `evaluate` uses it to score exactly the held-out images.
 
-```
-FruitDeepLearning-Classifier/
-├── train_and_evaluate.ipynb   # end-to-end notebook: Kaggle download → train → eval → predict
-├── EfficientNetV2/
-│   ├── main.py                # transfer-learning training loop
-│   └── predict.py             # single-image inference with best_model.pth
-└── MobileNetV2/
-    ├── main.py                # transfer-learning training loop
-    ├── predict.py             # single-image inference
-    └── reduce_dataset.py      # subsamples each class folder to N images
-```
-
-## Prerequisites
-
-You'll need **Kaggle API credentials** so the notebook can download the dataset:
-
-1. Sign in at [kaggle.com](https://www.kaggle.com/) → **Account** → **Create New API Token** → downloads `kaggle.json`.
-2. Drop it into your OS's kaggle config folder:
-   - **Linux/macOS:** `~/.kaggle/kaggle.json`
-   - **Windows:** `%USERPROFILE%\.kaggle\kaggle.json`
-3. Restrict the file's permissions (Linux/macOS only): `chmod 600 ~/.kaggle/kaggle.json`.
-
-If you're on **Google Colab**, upload `kaggle.json` when the notebook prompts you — no manual placement needed.
-
-A **CUDA-capable GPU** is recommended but not required — the scripts fall back to CPU automatically. Training on CPU is significantly slower (Colab's free-tier GPU is more than enough).
-
-## Quickest path — run the notebook
-
-Open [`train_and_evaluate.ipynb`](./train_and_evaluate.ipynb) in Jupyter, Colab, or VS Code. It:
-
-1. Installs the required packages.
-2. Downloads the Kaggle dataset via `kagglehub` (using the credentials from the Prerequisites section above).
-3. Builds train/val splits with augmentation on the training half only.
-4. Loads a pretrained backbone (MobileNet-V2 or EfficientNet-V2-S — toggle via the `BACKBONE` variable), freezes it, and trains a fresh classifier head.
-5. Plots loss/accuracy curves and runs a top-3 prediction on a sample image.
-
-> **Note on committed outputs:** the notebook is committed *without* cell outputs. The published version doesn't ship a trained `best_model.pth` — you generate one by running the notebook end-to-end on your own machine after the setup above.
+For a checkpoint without that file (made by earlier versions of this project), pass `--backbone`, and use `evaluate --split all`.
 
 ## Dataset
 
-Expected layout — one subfolder per class (compatible with `torchvision.datasets.ImageFolder`):
+Use the [Fruit and Vegetable Disease (Healthy vs Rotten)](https://www.kaggle.com/datasets/muhammad0subhan/fruit-and-vegetable-disease-healthy-vs-rotten) dataset from Kaggle, with one folder per class:
 
 ```
 data/
 ├── Apple__Healthy/
 ├── Apple__Rotten/
-├── Banana__Healthy/
-├── Banana__Rotten/
 └── ...
 ```
 
-The [Fruit and Vegetable Disease (Healthy vs Rotten)](https://www.kaggle.com/datasets/muhammad0subhan/fruit-and-vegetable-disease-healthy-vs-rotten) Kaggle dataset matches this structure directly.
-
-`reduce_dataset.py` (in `MobileNetV2/`) subsamples the full dataset down to a fixed number of images per class (default 500) so training stays quick on modest hardware.
-
-## Getting started
+For quicker trials, copy 500 images per class into a smaller folder:
 
 ```bash
-pip install torch torchvision pillow
+fruit-classifier reduce --source data --destination reduced_data --per-class 500
 ```
 
-**Train:**
+[`train_and_evaluate.ipynb`](./train_and_evaluate.ipynb) downloads the dataset and runs both backbones, for example on a Colab GPU.
+
+## Results
+
+No measured results are published yet.
+
+## Development
 
 ```bash
-cd EfficientNetV2         # or MobileNetV2
-python main.py            # trains and saves best_model.pth
+pip install -e ".[test]"
+pytest
 ```
 
-**Predict on a single image:**
-
-```bash
-python predict.py         # loads best_model.pth and classifies the test image
-```
-
-Point the `image_path` in `predict.py` at your own image before running.
-
-> The training scripts assume a CUDA-capable GPU when available — they fall back to CPU automatically, though training on CPU will be slow.
+The tests use small generated images and untrained backbones, so they check that the code works, not how accurate the model is.
 
 ## 🔗 More
 

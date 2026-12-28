@@ -28,3 +28,4 @@ testing/
 # Torch / HuggingFace caches
 .torch/
 .cache/
+*.pth.json
